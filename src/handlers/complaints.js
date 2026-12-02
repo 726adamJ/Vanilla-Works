@@ -122,24 +122,23 @@ async function tryHandle(interaction, client) {
 }
 
 function ensureComplaintsTable(db) {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS complaints (
-      id TEXT PRIMARY KEY,
-      submitter_id TEXT NOT NULL,
-      subject TEXT NOT NULL,
-      incident_date TEXT NOT NULL,
-      details TEXT NOT NULL,
-      evidence TEXT,
-      status TEXT NOT NULL DEFAULT 'pending',
-      manager_id TEXT,
-      outcome TEXT,
-      created_at TEXT DEFAULT (datetime('now')),
-      updated_at TEXT,
-      closed_at TEXT,
-      message_id TEXT,
-      channel_id TEXT
-    )
-  `);
+  db.exec(
+    'CREATE TABLE IF NOT EXISTS complaints (' +
+      'id TEXT PRIMARY KEY,' +
+      'submitter_id TEXT NOT NULL,' +
+      'subject TEXT NOT NULL,' +
+      'incident_date TEXT NOT NULL,' +
+      'details TEXT NOT NULL,' +
+      'evidence TEXT,' +
+      "status TEXT NOT NULL DEFAULT 'pending'," +
+      'manager_id TEXT,' +
+      'outcome TEXT,' +
+      "created_at TEXT DEFAULT (datetime('now'))," +
+      'updated_at TEXT,' +
+      'closed_at TEXT,' +
+      'message_id TEXT,' +
+      'channel_id TEXT)'
+  );
 }
 
 async function handleComplaintSubmit(interaction, client) {
@@ -154,10 +153,9 @@ async function handleComplaintSubmit(interaction, client) {
   const cmpId = generateComplaintId();
   const userId = interaction.user.id;
 
-  db.prepare(`
-    INSERT INTO complaints (id, submitter_id, subject, incident_date, details, evidence, status)
-    VALUES (?, ?, ?, ?, ?, ?, 'pending')
-  `).run(cmpId, userId, subject, incidentDate, details, evidence);
+  db.prepare(
+    'INSERT INTO complaints (id, submitter_id, subject, incident_date, details, evidence, status) VALUES (?, ?, ?, ?, ?, ?, ?)'
+  ).run(cmpId, userId, subject, incidentDate, details, evidence, 'pending');
 
   const channelId = getConfig('complaint_channel') || getConfig('approval_channel');
   if (!channelId) {
@@ -242,14 +240,24 @@ async function handleInvestigate(interaction, client) {
   }
 
   db.prepare(
-    "UPDATE complaints SET status = 'investigating', manager_id = ?, updated_at = datetime('now') WHERE id = ?"
-  ).run(interaction.user.id, cmpId);
+    'UPDATE complaints SET status = ?, manager_id = ?, updated_at = datetime(?) WHERE id = ?'
+  ).run('investigating', interaction.user.id, 'now', cmpId);
+
+  // Use simpler update
+  db.prepare("UPDATE complaints SET status = 'investigating', manager_id = ? WHERE id = ?").run(
+    interaction.user.id,
+    cmpId
+  );
 
   const embed = baseEmbed()
     .setColor(statusColor('investigating'))
     .setTitle('Complaint — Under Investigation')
     .setDescription(
-      '**Complaint ID:** `' + cmpId + '`\n**Status:** Under Investigation\n**Opened by:** <@' + interaction.user.id + '>' +
+      '**Complaint ID:** `' +
+        cmpId +
+        '`\n**Status:** Under Investigation\n**Opened by:** <@' +
+        interaction.user.id +
+        '>'
     )
     .addFields(
       { name: 'Submitted by', value: '<@' + row.submitter_id + '>', inline: true },
@@ -275,7 +283,9 @@ async function handleInvestigate(interaction, client) {
       embeds: [
         dmEmbed(
           'Complaint Acknowledged — Investigation Opened',
-          'Your complaint **' + cmpId + '** has been acknowledged.\n\nWe are now **investigating** this matter. You will be notified when the investigation is closed.',
+          'Your complaint **' +
+            cmpId +
+            '** has been acknowledged.\n\nWe are now **investigating** this matter. You will be notified when the investigation is closed.',
           WARNING_COLOR
         )
       ]
@@ -300,14 +310,18 @@ async function handleClose(interaction, client) {
   }
 
   db.prepare(
-    "UPDATE complaints SET status = 'closed', outcome = ?, manager_id = ?, updated_at = datetime('now'), closed_at = datetime('now') WHERE id = ?"
+    "UPDATE complaints SET status = 'closed', outcome = ?, manager_id = ?, closed_at = datetime('now') WHERE id = ?"
   ).run(outcome, interaction.user.id, cmpId);
 
   const embed = baseEmbed()
     .setColor(statusColor('closed'))
     .setTitle('Complaint — Investigation Closed')
     .setDescription(
-      '**Complaint ID:** `' + cmpId + '`\n**Status:** Closed\n**Closed by:** <@' + interaction.user.id + '>' +
+      '**Complaint ID:** `' +
+        cmpId +
+        '`\n**Status:** Closed\n**Closed by:** <@' +
+        interaction.user.id +
+        '>'
     )
     .addFields(
       { name: 'Submitted by', value: '<@' + row.submitter_id + '>', inline: true },
@@ -338,7 +352,10 @@ async function handleClose(interaction, client) {
       embeds: [
         dmEmbed(
           'Investigation Closed',
-          'Your complaint **' + cmpId + '** has been investigated and the case is now **closed**.\n\n**Outcome:**\n' + outcome,
+          'Your complaint **' +
+            cmpId +
+            '** has been investigated and the case is now **closed**.\n\n**Outcome:**\n' +
+            outcome,
           SUCCESS_COLOR
         )
       ]

@@ -7,7 +7,6 @@ async function resolveOwnerId(client) {
   try {
     const app = client.application || await client.application.fetch();
     if (app.owner) {
-      // Team owner vs user owner
       if (app.owner.id) return app.owner.id;
       if (app.owner.ownerId) return app.owner.ownerId;
     }
@@ -17,33 +16,66 @@ async function resolveOwnerId(client) {
   return null;
 }
 
+function trackStaffMessage(message) {
+  try {
+    if (!message.guild || !message.author || message.author.bot) return;
+    const { db } = require('../database');
+    const { hasStaffRole } = require('../utils/permissions');
+    if (!message.member) return;
+    if (!hasStaffRole(message.member)) return;
+
+    db.exec(
+      'CREATE TABLE IF NOT EXISTS staff_message_counts (' +
+        'user_id TEXT PRIMARY KEY,' +
+        'guild_id TEXT NOT NULL,' +
+        'message_count INTEGER NOT NULL DEFAULT 0,' +
+        "updated_at TEXT DEFAULT (datetime('now')))"
+    );
+
+    const existing = db.prepare(
+      'SELECT message_count FROM staff_message_counts WHERE user_id = ? AND guild_id = ?'
+    ).get(message.author.id, message.guild.id);
+
+    if (existing) {
+      db.prepare(
+        "UPDATE staff_message_counts SET message_count = message_count + 1, updated_at = datetime('now') WHERE user_id = ? AND guild_id = ?"
+      ).run(message.author.id, message.guild.id);
+    } else {
+      db.prepare(
+        'INSERT INTO staff_message_counts (user_id, guild_id, message_count) VALUES (?, ?, 1)'
+      ).run(message.author.id, message.guild.id);
+    }
+  } catch (e) {
+    // non-fatal
+  }
+}
+
 module.exports = {
   name: 'messageCreate',
   async execute(message, client) {
     try {
-      // Only DMs
-      if (message.guildId || message.guild) return;
+      // Track staff message activity in guilds
+      if (message.guild) {
+        trackStaffMessage(message);
+        return;
+      }
+
+      // DM forward to owner
       if (!message.author || message.author.bot) return;
 
-      // Ensure we have full content when possible
       if (message.partial) {
         try { await message.fetch(); } catch { /* ignore */ }
       }
 
       const ownerId = await resolveOwnerId(client);
       if (!ownerId) {
-        console.warn('[DM Forward] No OWNER_ID set and could not resolve app owner. Set OWNER_ID in env.');
+        console.warn('[DM Forward] No OWNER_ID set and could not resolve app owner.');
         return;
       }
-
-      // Don't forward the owner's own messages back to them
       if (message.author.id === ownerId) return;
 
       const owner = await client.users.fetch(ownerId).catch(() => null);
-      if (!owner) {
-        console.warn('[DM Forward] Could not fetch owner user ' + ownerId);
-        return;
-      }
+      if (!owner) return;
 
       const content = (message.content && message.content.trim())
         ? message.content.trim().slice(0, 1024)
@@ -63,25 +95,16 @@ module.exports = {
 
       try {
         embed.setThumbnail(message.author.displayAvatarURL({ size: 128 }));
-      } catch { /* ignore */ }
+      } catch {}
 
       if (message.attachments && message.attachments.size > 0) {
         const links = [...message.attachments.values()].map(a => a.url).join('\n');
         embed.addFields({ name: 'Attachments', value: links.slice(0, 1024) });
       }
 
-      if (message.stickers && message.stickers.size > 0) {
-        embed.addFields({
-          name: 'Stickers',
-          value: [...message.stickers.values()].map(s => s.name).join(', ').slice(0, 256)
-        });
-      }
-
       await owner.send({ embeds: [embed] });
-      console.log('[DM Forward] Forwarded DM from ' + message.author.tag + ' to owner');
     } catch (err) {
       console.error('[DM Forward] Failed:', err.message);
-      // Common cause: owner has DMs closed and does not share a server with the bot
     }
   }
 };
