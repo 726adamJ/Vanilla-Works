@@ -8,7 +8,7 @@ const {
   ButtonStyle
 } = require('discord.js');
 const { hasStaffRole, hasManagementRole, canApproveRequests } = require('../utils/permissions');
-const { baseEmbed, dmEmbed, SUCCESS_COLOR, WARNING_COLOR, DANGER_COLOR, statusColor } = require('../utils/embeds');
+const { baseEmbed, dmEmbed, SUCCESS_COLOR, WARNING_COLOR, statusColor } = require('../utils/embeds');
 const { generateComplaintId } = require('../utils/ids');
 
 function matches(interaction) {
@@ -117,10 +117,29 @@ async function tryHandle(interaction, client) {
       if (interaction.replied || interaction.deferred) await interaction.followUp(payload);
       else await interaction.reply(payload);
     } catch {}
-    return true;
   }
-
   return true;
+}
+
+function ensureComplaintsTable(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS complaints (
+      id TEXT PRIMARY KEY,
+      submitter_id TEXT NOT NULL,
+      subject TEXT NOT NULL,
+      incident_date TEXT NOT NULL,
+      details TEXT NOT NULL,
+      evidence TEXT,
+      status TEXT NOT NULL DEFAULT 'pending',
+      manager_id TEXT,
+      outcome TEXT,
+      created_at TEXT DEFAULT (datetime('now')),
+      updated_at TEXT,
+      closed_at TEXT,
+      message_id TEXT,
+      channel_id TEXT
+    )
+  `);
 }
 
 async function handleComplaintSubmit(interaction, client) {
@@ -164,9 +183,7 @@ async function handleComplaintSubmit(interaction, client) {
       { name: 'What Happened', value: details.slice(0, 1024) }
     );
 
-  if (evidence) {
-    embed.addFields({ name: 'Evidence', value: evidence.slice(0, 1024) });
-  }
+  if (evidence) embed.addFields({ name: 'Evidence', value: evidence.slice(0, 1024) });
 
   const row = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
@@ -179,7 +196,6 @@ async function handleComplaintSubmit(interaction, client) {
   const pingRole = getConfig('complaint_ping_role');
   const content = pingRole ? '<@&' + pingRole + '>' : null;
   const msg = await channel.send({ content, embeds: [embed], components: [row] });
-
   db.prepare('UPDATE complaints SET message_id = ?, channel_id = ? WHERE id = ?').run(msg.id, channel.id, cmpId);
 
   await interaction.reply({
@@ -199,7 +215,7 @@ async function handleComplaintSubmit(interaction, client) {
       embeds: [
         dmEmbed(
           'Complaint Received',
-          'We received your complaint **' + cmpId + '**.\nManagement will review it shortly.',
+          'We received your complaint **' + cmpId + '**. Management will review it shortly.',
           WARNING_COLOR
         )
       ]
@@ -225,17 +241,15 @@ async function handleInvestigate(interaction, client) {
     return interaction.reply({ content: 'Already under investigation.', flags: MessageFlags.Ephemeral });
   }
 
-  db.prepare(`
-    UPDATE complaints SET status = 'investigating', manager_id = ?, updated_at = datetime('now') WHERE id = ?
-  `).run(interaction.user.id, cmpId);
+  db.prepare(
+    "UPDATE complaints SET status = 'investigating', manager_id = ?, updated_at = datetime('now') WHERE id = ?"
+  ).run(interaction.user.id, cmpId);
 
   const embed = baseEmbed()
     .setColor(statusColor('investigating'))
     .setTitle('Complaint — Under Investigation')
     .setDescription(
-      '**Complaint ID:** `' + cmpId + '`\n' +
-      '**Status:** Under Investigation\n' +
-      '**Opened by:** <@' + interaction.user.id + '>' + '
+      '**Complaint ID:** `' + cmpId + '`\n**Status:** Under Investigation\n**Opened by:** <@' + interaction.user.id + '>' +
     )
     .addFields(
       { name: 'Submitted by', value: '<@' + row.submitter_id + '>', inline: true },
@@ -261,8 +275,7 @@ async function handleInvestigate(interaction, client) {
       embeds: [
         dmEmbed(
           'Complaint Acknowledged — Investigation Opened',
-          'Your complaint **' + cmpId + '** has been acknowledged.\n\n' +
-            'We are now **investigating** this matter. You will be notified when the investigation is closed.',
+          'Your complaint **' + cmpId + '** has been acknowledged.\n\nWe are now **investigating** this matter. You will be notified when the investigation is closed.',
           WARNING_COLOR
         )
       ]
@@ -286,18 +299,15 @@ async function handleClose(interaction, client) {
     return interaction.reply({ content: 'Already closed.', flags: MessageFlags.Ephemeral });
   }
 
-  db.prepare(`
-    UPDATE complaints SET status = 'closed', outcome = ?, manager_id = ?, updated_at = datetime('now'), closed_at = datetime('now')
-    WHERE id = ?
-  `).run(outcome, interaction.user.id, cmpId);
+  db.prepare(
+    "UPDATE complaints SET status = 'closed', outcome = ?, manager_id = ?, updated_at = datetime('now'), closed_at = datetime('now') WHERE id = ?"
+  ).run(outcome, interaction.user.id, cmpId);
 
   const embed = baseEmbed()
     .setColor(statusColor('closed'))
     .setTitle('Complaint — Investigation Closed')
     .setDescription(
-      '**Complaint ID:** `' + cmpId + '`\n' +
-      '**Status:** Closed\n' +
-      '**Closed by:** <@' + interaction.user.id + '>' + '
+      '**Complaint ID:** `' + cmpId + '`\n**Status:** Closed\n**Closed by:** <@' + interaction.user.id + '>' +
     )
     .addFields(
       { name: 'Submitted by', value: '<@' + row.submitter_id + '>', inline: true },
@@ -317,7 +327,10 @@ async function handleClose(interaction, client) {
     console.error('complaint close message edit:', e.message);
   }
 
-  await interaction.reply({ content: 'Investigation **' + cmpId + '** closed. Complainant notified.', flags: MessageFlags.Ephemeral });
+  await interaction.reply({
+    content: 'Investigation **' + cmpId + '** closed. Complainant notified.',
+    flags: MessageFlags.Ephemeral
+  });
 
   try {
     const user = await client.users.fetch(row.submitter_id);
@@ -325,34 +338,12 @@ async function handleClose(interaction, client) {
       embeds: [
         dmEmbed(
           'Investigation Closed',
-          'Your complaint **' + cmpId + '** has been investigated and the case is now **closed**.\n\n' +
-            '**Outcome:**\n' + outcome,
+          'Your complaint **' + cmpId + '** has been investigated and the case is now **closed**.\n\n**Outcome:**\n' + outcome,
           SUCCESS_COLOR
         )
       ]
     });
   } catch {}
-}
-
-function ensureComplaintsTable(db) {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS complaints (
-      id TEXT PRIMARY KEY,
-      submitter_id TEXT NOT NULL,
-      subject TEXT NOT NULL,
-      incident_date TEXT NOT NULL,
-      details TEXT NOT NULL,
-      evidence TEXT,
-      status TEXT NOT NULL DEFAULT 'pending',
-      manager_id TEXT,
-      outcome TEXT,
-      created_at TEXT DEFAULT (datetime('now')),
-      updated_at TEXT,
-      closed_at TEXT,
-      message_id TEXT,
-      channel_id TEXT
-    )
-  `);
 }
 
 module.exports = { tryHandle, matches, ensureComplaintsTable };
