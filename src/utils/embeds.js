@@ -19,7 +19,7 @@ function panelEmbed() {
     .setTitle('Vanilla Works | Public Relations Department')
     .setDescription(
       'Welcome to the **Vanilla Works Public Relations Department**.\n\n' +
-      'Use the buttons below to submit requests, log outreach, request payment, request LOA, or check your totals.'
+      'Use the buttons below to submit requests, log outreach, request payment, request LOA, file a complaint, or check your totals.'
     )
     .setTimestamp()
     .setFooter({ text: 'Vanilla Works | Public Relations' });
@@ -34,7 +34,33 @@ function panelButtons() {
     new ButtonBuilder().setCustomId('pr_loa_request').setLabel('LOA Request').setStyle(ButtonStyle.Secondary).setEmoji('🏖️')
   );
   const row2 = new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId('pr_request_blacklist').setLabel('Request a Blacklist').setStyle(ButtonStyle.Danger).setEmoji('⛔')
+    new ButtonBuilder().setCustomId('pr_request_blacklist').setLabel('Request a Blacklist').setStyle(ButtonStyle.Danger).setEmoji('⛔'),
+    new ButtonBuilder().setCustomId('pr_make_complaint').setLabel('Make a Complaint').setStyle(ButtonStyle.Danger).setEmoji('📢')
+  );
+  return [row1, row2];
+}
+
+function managementPanelEmbed() {
+  return new EmbedBuilder()
+    .setColor(0x1a1a2e)
+    .setTitle('Vanilla Works | Management Control Panel')
+    .setDescription(
+      '**Management only.**\n\n' +
+      'Create and review cases, monitor staff activity, reset tracking, and message staff directly.'
+    )
+    .setTimestamp()
+    .setFooter({ text: 'Vanilla Works | Management' });
+}
+
+function managementPanelButtons() {
+  const row1 = new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('mgmt_create_case').setLabel('Create a Case').setStyle(ButtonStyle.Primary).setEmoji('📁'),
+    new ButtonBuilder().setCustomId('mgmt_view_case').setLabel('View a Case').setStyle(ButtonStyle.Secondary).setEmoji('🔍'),
+    new ButtonBuilder().setCustomId('mgmt_reset_tracking').setLabel('Reset Tracking').setStyle(ButtonStyle.Danger).setEmoji('🔄')
+  );
+  const row2 = new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('mgmt_staff_activity').setLabel('View Staff Activity').setStyle(ButtonStyle.Success).setEmoji('📈'),
+    new ButtonBuilder().setCustomId('mgmt_send_message').setLabel('Send Staff a Message').setStyle(ButtonStyle.Primary).setEmoji('✉️')
   );
   return [row1, row2];
 }
@@ -57,11 +83,13 @@ function statusColor(status) {
   switch (status) {
     case 'approved':
     case 'paid':
+    case 'closed':
       return SUCCESS_COLOR;
     case 'rejected':
       return DANGER_COLOR;
     case 'pending':
     case 'scheduled':
+    case 'investigating':
       return WARNING_COLOR;
     default:
       return INFO_COLOR;
@@ -86,6 +114,8 @@ module.exports = {
   baseEmbed,
   panelEmbed,
   panelButtons,
+  managementPanelEmbed,
+  managementPanelButtons,
   requestTypeSelect,
   logTypeSelect,
   statusColor,

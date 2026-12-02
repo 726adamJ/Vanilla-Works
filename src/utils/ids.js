@@ -13,6 +13,8 @@ function generateEmbedId() { return generateId('EMB'); }
 function generateBlacklistId() { return generateId('BL'); }
 function generatePaymentId() { return generateId('PAY'); }
 function generateLoaId() { return generateId('LOA'); }
+function generateComplaintId() { return generateId('CMP'); }
+function generateCaseId() { return generateId('CASE'); }
 
 module.exports = {
   generateId,
@@ -23,5 +25,7 @@ module.exports = {
   generateEmbedId,
   generateBlacklistId,
   generatePaymentId,
-  generateLoaId
+  generateLoaId,
+  generateComplaintId,
+  generateCaseId
 };
